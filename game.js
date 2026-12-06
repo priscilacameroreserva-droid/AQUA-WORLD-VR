@@ -67,7 +67,30 @@ function releaseJoy(){joyId=null;moveX=moveY=0;stick.style.transform=''}
 joy.addEventListener('pointerup',releaseJoy);joy.addEventListener('pointercancel',releaseJoy);
 $('jumpBtn').addEventListener('click',()=>{player.y=0.5;toast('Pulo!')});
 function nearest(){let best=null,dist=4;for(const v of visitors){const d=Math.hypot(v.group.position.x-player.x,v.group.position.z-player.z);if(d<dist){best=v;dist=d}}return best}
-$('interactBtn').addEventListener('click',()=>{const v=nearest();if(v){if(v.robot)toast('Robô Aqua: posso ajudar! Visite EMPREGOS ou LOJA.');else toast('Visitante: que parque incrível!');}else if(Math.hypot(player.x+7,player.z+2)<10)toast('Você está perto da piscina principal.');else toast('Explore o parque para encontrar pessoas e atrações!')});
+function interact(){const v=nearest();if(v){if(v.robot)toast('Robô Aqua: posso ajudar! Visite EMPREGOS ou LOJA.');else toast('Visitante: que parque incrível!');}else if(Math.hypot(player.x+7,player.z+2)<10)toast('Você está perto da piscina principal.');else toast('Explore o parque para encontrar pessoas e atrações!')}
+$('interactBtn').addEventListener('click',interact);
+
+// Controle Bluetooth/USB (PS4 DualShock 4): analógico esquerdo = andar; R2 = interagir.
+// No mapeamento padrão do navegador, o analógico esquerdo usa axes 0/1 e R2 usa button 7.
+let activePadIndex=null, r2WasPressed=false, gamepadHintShown=false;
+addEventListener('gamepadconnected',e=>{activePadIndex=e.gamepad.index;toast('Controle conectado! Analógico esquerdo: andar • R2: interagir.');gamepadHintShown=true});
+addEventListener('gamepaddisconnected',e=>{if(activePadIndex===e.gamepad.index){activePadIndex=null;moveX=0;moveY=0;r2WasPressed=false;toast('Controle desconectado.')}});
+function readGamepad(){
+ const pads=navigator.getGamepads?navigator.getGamepads():[];
+ let pad=activePadIndex!==null?pads[activePadIndex]:null;
+ if(!pad){pad=Array.from(pads).find(p=>p&&p.connected);if(pad)activePadIndex=pad.index}
+ if(!pad||!pad.connected)return;
+ const dz=.18, ax=pad.axes[0]||0, ay=pad.axes[1]||0;
+ const dead=v=>Math.abs(v)<dz?0:Math.sign(v)*(Math.abs(v)-dz)/(1-dz);
+ const gx=dead(ax), gy=dead(ay);
+ // Não deixa o analógico parado do controle cancelar o joystick de toque.
+ if(Math.abs(gx)+Math.abs(gy)>.02){moveX=gx;moveY=gy;}
+ else if(!joyId){moveX=0;moveY=0;}
+ const trigger=pad.buttons[7];
+ const pressed=!!(trigger&&(trigger.pressed||trigger.value>.45));
+ if(pressed&&!r2WasPressed)interact();
+ r2WasPressed=pressed;
+}
 const panel=$('panel'),content=$('panelContent');
 function showPanel(type){panel.classList.remove('hidden');if(type==='map'){content.innerHTML='<h2>Mapa do parque</h2><p>Explore os pontos principais do AQUA WORLD VR.</p><button class="option">◉ Piscina principal <small>Centro do parque • Oeste</small></button><button class="option">〰 Piscina de ondas <small>Área sul</small></button><button class="option">↗ Torre de toboáguas <small>Área oeste</small></button><button class="option">▣ Restaurante futurista <small>Ao norte, próximo à entrada</small></button>';}if(type==='jobs'){content.innerHTML='<h2>Central de empregos</h2><p>Trabalhe no parque para ganhar créditos. Escolha seu primeiro turno:</p><button class="option" data-job="Salva-vidas">SALVA-VIDAS <small>Cuide das piscinas • Pagamento: ₡ 80</small></button><button class="option" data-job="Atendente">ATENDENTE DO RESTAURANTE <small>Receba os visitantes • Pagamento: ₡ 65</small></button><button class="option" data-job="Técnico">TÉCNICO DOS TOBOÁGUAS <small>Inspecione as atrações • Pagamento: ₡ 95</small></button>';}if(type==='shop'){content.innerHTML='<h2>Loja Aqua</h2><p>Use seus créditos para personalizar sua experiência.</p><button class="option" data-buy="Óculos neon" data-cost="40">ÓCULOS NEON <small>Visual futurista • ₡ 40</small></button><button class="option" data-buy="Prancha azul" data-cost="75">PRANCHA AZUL <small>Item de lazer • ₡ 75</small></button><button class="option" data-buy="Uniforme Aqua" data-cost="100">UNIFORME AQUA <small>Uniforme oficial • ₡ 100</small></button>';}content.querySelectorAll('[data-job]').forEach(b=>b.onclick=()=>{player.job=b.dataset.job;player.coins+=Number(b.dataset.job==='Técnico'?95:b.dataset.job==='Salva-vidas'?80:65);$('money').textContent='₡ '+player.coins;$('missionText').textContent='Seu turno começou: '+player.job+'.';toast('Contratado! Você recebeu seu primeiro pagamento.');panel.classList.add('hidden')});content.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>{const cost=Number(b.dataset.cost);if(player.coins<cost){toast('Créditos insuficientes!');return}player.coins-=cost;$('money').textContent='₡ '+player.coins;toast(b.dataset.buy+' comprado!');panel.classList.add('hidden')})}
 document.querySelectorAll('[data-panel]').forEach(b=>b.addEventListener('click',()=>showPanel(b.dataset.panel)));
@@ -75,6 +98,7 @@ $('closePanel').onclick=()=>panel.classList.add('hidden');
 $('vrBtn').addEventListener('click',async()=>{if(!navigator.xr){toast('WebXR não disponível neste navegador. Use o modo normal.');return}try{const ok=await navigator.xr.isSessionSupported('immersive-vr');if(!ok){toast('Este dispositivo/navegador não oferece VR imersivo.');return}const session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor','bounded-floor']});renderer.xr.setSession(session);$('vrNotice').textContent='Modo VR ativado. Coloque o celular no seu visor.';$('vrNotice').classList.remove('hidden');session.addEventListener('end',()=>$('vrNotice').classList.add('hidden'));}catch(e){toast('Não foi possível iniciar VR. Verifique as permissões e o navegador.')}});
 let last=performance.now();
 function animate(now){const dt=Math.min((now-last)/1000,.04);last=now;
+ readGamepad();
  if(!renderer.xr.isPresenting){const forward=new THREE.Vector3(-Math.sin(player.yaw),0,-Math.cos(player.yaw));const right=new THREE.Vector3(Math.cos(player.yaw),0,-Math.sin(player.yaw));player.x+=(forward.x*(-moveY)+right.x*moveX)*player.speed*dt;player.z+=(forward.z*(-moveY)+right.z*moveX)*player.speed*dt;player.x=THREE.MathUtils.clamp(player.x,-46,46);player.z=THREE.MathUtils.clamp(player.z,-46,46);updateCamera();}
  visitors.forEach((v,i)=>{v.phase+=dt*(v.robot?.45:.7);v.group.position.x=v.origin.x+Math.sin(v.phase)*1.5;v.group.position.z=v.origin.z+Math.cos(v.phase*.7)*1.2;v.group.rotation.y=Math.sin(v.phase)*.3});
  clockMinutes+=dt*1.8;const h=Math.floor(clockMinutes/60)%24,m=Math.floor(clockMinutes%60);$('clock').textContent=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
