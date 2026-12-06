@@ -79,32 +79,55 @@ let activePadIndex=null, r2WasPressed=false, lastPadSeen=0;
 addEventListener('gamepadconnected',e=>{activePadIndex=e.gamepad.index;lastPadSeen=performance.now();toast('Controle conectado! Analógico esquerdo: andar • R2: interagir.')});
 addEventListener('gamepaddisconnected',e=>{if(activePadIndex===e.gamepad.index){activePadIndex=null;moveX=0;moveY=0;r2WasPressed=false;toast('Controle desconectado.')}});
 function readGamepad(){
- // Primeiro procura o controle Bluetooth do celular pela Gamepad API.
- // Não deixa um controle/rastreamento XR interno tomar o lugar do DualShock 4.
- const standard=[];
- if(navigator.getGamepads){
-   for(const pad of navigator.getGamepads())if(pad&&pad.connected)standard.push(pad);
- }
- let pad=activePadIndex!==null?standard.find(p=>p.index===activePadIndex):null;
- if(!pad)pad=standard.find(p=>/dualshock|wireless controller|sony|playstation|045e/i.test(p.id||''))||standard[0]||null;
- let kind='standard';
+ // DualShock 4 Bluetooth: no Android/Chrome normalmente aparece em navigator.getGamepads(),
+ // inclusive durante uma sessão WebXR. Sempre damos prioridade a esse controle.
+ let pad=null, kind='standard';
+ const pads= navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(p=>p&&p.connected) : [];
+ if(activePadIndex!==null) pad=pads.find(p=>p.index===activePadIndex)||null;
+ if(!pad) pad=pads.find(p=>/dualshock|wireless controller|sony|playstation|054c/i.test(p.id||''))||null;
+ if(!pad) pad=pads.find(p=>p.mapping==='standard')||pads[0]||null;
+
+ // Alguns navegadores expõem controles XR apenas pela sessão. Usa isso somente
+ // quando não existe um controle Bluetooth/normal disponível.
  if(!pad){
    const session=renderer.xr.getSession();
-   const source=Array.from(session?.inputSources||[]).find(s=>s.gamepad);
+   const sources=Array.from(session?.inputSources||[]);
+   const source=sources.find(s=>s.gamepad && (s.handedness==='left'||s.gamepad.axes?.length>=2)) || sources.find(s=>s.gamepad);
    if(source){pad=source.gamepad;kind='xr'}
  }
- if(!pad){if(!joyId){moveX=0;moveY=0}return}
+ if(!pad){
+   if(!joyId){moveX=0;moveY=0}
+   r2WasPressed=false;
+   return;
+ }
+
  lastPadSeen=performance.now();
- const dz=.16,dead=v=>Math.abs(v)<dz?0:Math.sign(v)*(Math.abs(v)-dz)/(1-dz);
- let ax=pad.axes?.[0]??0,ay=pad.axes?.[1]??0;
- if(Math.abs(ax)+Math.abs(ay)<.02&&kind==='xr'&&pad.axes?.length>=4){ax=pad.axes[2]??0;ay=pad.axes[3]??0}
- const gx=dead(ax),gy=dead(ay);
- if(Math.abs(gx)+Math.abs(gy)>.02){moveX=gx;moveY=gy}
- else if(!joyId){moveX=0;moveY=0}
- // No DualShock 4 padrão, R2 é o botão 7 (gatilho analógico).
- let trigger=pad.buttons?.[7];
- if(kind==='xr'&&(!trigger||(!trigger.pressed&&trigger.value<.1)))trigger=pad.buttons?.[0]||pad.buttons?.[1]||trigger;
- const pressed=!!(trigger&&(trigger.pressed||trigger.value>.45));
+ const dz=.18;
+ const dead=v=>Math.abs(v)<dz?0:Math.sign(v)*(Math.abs(v)-dz)/(1-dz);
+ let ax=0, ay=0;
+ if(pad.axes && pad.axes.length>=2){
+   ax=pad.axes[0]||0;
+   ay=pad.axes[1]||0;
+   // Em controles não padronizados, procura o par de eixos mais ativo.
+   if(pad.mapping!=='standard' && Math.hypot(ax,ay)<.04 && pad.axes.length>=4){
+     const x2=pad.axes[2]||0, y2=pad.axes[3]||0;
+     if(Math.hypot(x2,y2)>Math.hypot(ax,ay)){ax=x2;ay=y2}
+   }
+ }
+ const x=dead(ax), y=dead(ay);
+ // Atualiza sempre os dois eixos, inclusive ao voltar o analógico ao centro.
+ // Assim o personagem anda somente enquanto o analógico estiver inclinado.
+ if(!joyId || Math.hypot(x,y)>.02){moveX=x;moveY=y}
+
+ // DualShock 4 padrão: R2 = botão 7. Em alguns mapeamentos Android aparece como 6.
+ const buttons=pad.buttons||[];
+ const r2=buttons[7]||buttons[6];
+ let pressed=!!(r2&&(r2.pressed||r2.value>.35));
+ // Para controles XR nativos, o gatilho costuma ser o botão 0.
+ if(kind==='xr'&&!pressed){
+   const trigger=buttons[0];
+   pressed=!!(trigger&&(trigger.pressed||trigger.value>.55));
+ }
  if(pressed&&!r2WasPressed)interact();
  r2WasPressed=pressed;
 }
