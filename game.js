@@ -6,7 +6,10 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x83d9e8);
 scene.fog = new THREE.Fog(0x83d9e8, 38, 115);
 const camera = new THREE.PerspectiveCamera(72, innerWidth/innerHeight, .1, 180);
-camera.position.set(0,1.7,12);
+const playerRig = new THREE.Group();
+scene.add(playerRig);
+playerRig.add(camera);
+camera.position.set(0,1.7,0);
 const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));
 renderer.setSize(innerWidth,innerHeight);
@@ -52,10 +55,10 @@ for(let i=0;i<12;i++)person(-25+Math.random()*50,-27+Math.random()*45,[0xff7e9e,
 person(5,-8,0x6ee5d3,true);person(-4,-31,0xffd35b,true);
 // Player
 const player={x:0,z:12,yaw:0,pitch:0,speed:6,coins:250,job:null};
-camera.position.set(player.x,1.7,player.z);
+playerRig.position.set(player.x,0,player.z);
 let moveX=0,moveY=0,dragging=false,lastX=0,lastY=0,clockMinutes=600,toastTimer;
 function toast(message){$('toast').textContent=message;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2300)}
-function updateCamera(){camera.position.set(player.x,1.7,player.z);camera.rotation.order='YXZ';camera.rotation.y=player.yaw;camera.rotation.x=player.pitch}
+function updateCamera(){playerRig.position.set(player.x,0,player.z);playerRig.rotation.y=player.yaw;camera.rotation.order='YXZ';camera.rotation.x=player.pitch}
 renderer.domElement.addEventListener('pointerdown',e=>{if(e.target.closest('button'))return;dragging=true;lastX=e.clientX;lastY=e.clientY;renderer.domElement.setPointerCapture(e.pointerId)});
 renderer.domElement.addEventListener('pointermove',e=>{if(!dragging||renderer.xr.isPresenting)return;const dx=e.clientX-lastX,dy=e.clientY-lastY;lastX=e.clientX;lastY=e.clientY;player.yaw-=dx*.004;player.pitch=Math.max(-1.15,Math.min(1.15,player.pitch-dy*.0035));});
 renderer.domElement.addEventListener('pointerup',()=>dragging=false);
@@ -70,23 +73,39 @@ function nearest(){let best=null,dist=4;for(const v of visitors){const d=Math.hy
 function interact(){const v=nearest();if(v){if(v.robot)toast('Robô Aqua: posso ajudar! Visite EMPREGOS ou LOJA.');else toast('Visitante: que parque incrível!');}else if(Math.hypot(player.x+7,player.z+2)<10)toast('Você está perto da piscina principal.');else toast('Explore o parque para encontrar pessoas e atrações!')}
 $('interactBtn').addEventListener('click',interact);
 
-// Controle Bluetooth/USB (PS4 DualShock 4): analógico esquerdo = andar; R2 = interagir.
-// No mapeamento padrão do navegador, o analógico esquerdo usa axes 0/1 e R2 usa button 7.
-let activePadIndex=null, r2WasPressed=false, gamepadHintShown=false;
-addEventListener('gamepadconnected',e=>{activePadIndex=e.gamepad.index;toast('Controle conectado! Analógico esquerdo: andar • R2: interagir.');gamepadHintShown=true});
+// Controle PS4: suporta tanto Gamepad API normal quanto XRInputSource.gamepad.
+// Em WebXR, o navegador pode expor o DualShock em session.inputSources em vez de navigator.getGamepads().
+let activePadIndex=null, r2WasPressed=false, lastPadSeen=0;
+addEventListener('gamepadconnected',e=>{activePadIndex=e.gamepad.index;lastPadSeen=performance.now();toast('Controle conectado! Analógico esquerdo: andar • R2: interagir.')});
 addEventListener('gamepaddisconnected',e=>{if(activePadIndex===e.gamepad.index){activePadIndex=null;moveX=0;moveY=0;r2WasPressed=false;toast('Controle desconectado.')}});
 function readGamepad(){
- const pads=navigator.getGamepads?navigator.getGamepads():[];
- let pad=activePadIndex!==null?pads[activePadIndex]:null;
- if(!pad){pad=Array.from(pads).find(p=>p&&p.connected);if(pad)activePadIndex=pad.index}
- if(!pad||!pad.connected)return;
- const dz=.18, ax=pad.axes[0]||0, ay=pad.axes[1]||0;
- const dead=v=>Math.abs(v)<dz?0:Math.sign(v)*(Math.abs(v)-dz)/(1-dz);
- const gx=dead(ax), gy=dead(ay);
- // Não deixa o analógico parado do controle cancelar o joystick de toque.
+ let pads=[];
+ const session=renderer.xr.getSession();
+ if(session){
+   for(const source of session.inputSources||[]){
+     if(source.gamepad)pads.push({pad:source.gamepad,kind:'xr'});
+   }
+ }
+ if(navigator.getGamepads){
+   for(const pad of navigator.getGamepads())if(pad&&pad.connected)pads.push({pad,kind:'standard'});
+ }
+ // Prefere a entrada XR quando disponível, mas mantém fallback para Gamepad API.
+ let entry=pads.find(x=>x.kind==='xr')||pads.find(x=>activePadIndex===null||x.pad.index===activePadIndex)||pads[0];
+ if(!entry){if(!joyId){moveX=0;moveY=0}return}
+ const pad=entry.pad;lastPadSeen=performance.now();
+ const dz=.18, dead=v=>Math.abs(v)<dz?0:Math.sign(v)*(Math.abs(v)-dz)/(1-dz);
+ // Mapeamento padrão DualShock: eixo 0/1 = analógico esquerdo.
+ let ax=pad.axes?.[0]??0, ay=pad.axes?.[1]??0;
+ // Alguns dispositivos XR reportam o stick nos eixos 2/3; usa-os se 0/1 não variarem.
+ if(Math.abs(ax)+Math.abs(ay)<.02&&pad.axes?.length>=4){ax=pad.axes[2]??0;ay=pad.axes[3]??0}
+ const gx=dead(ax),gy=dead(ay);
  if(Math.abs(gx)+Math.abs(gy)>.02){moveX=gx;moveY=gy;}
- else if(!joyId){moveX=0;moveY=0;}
- const trigger=pad.buttons[7];
+ else if(!joyId){moveX=0;moveY=0}
+ // DualShock padrão: R2 = botão 7. XR gamepad pode usar botão 0 ou 1 para gatilho.
+ let trigger=pad.buttons?.[7];
+ if(!trigger||(!trigger.pressed&&trigger.value<.1)){
+   if(entry.kind==='xr')trigger=pad.buttons?.[0]||pad.buttons?.[1]||trigger;
+ }
  const pressed=!!(trigger&&(trigger.pressed||trigger.value>.45));
  if(pressed&&!r2WasPressed)interact();
  r2WasPressed=pressed;
@@ -99,7 +118,15 @@ $('vrBtn').addEventListener('click',async()=>{if(!navigator.xr){toast('WebXR nã
 let last=performance.now();
 function animate(now){const dt=Math.min((now-last)/1000,.04);last=now;
  readGamepad();
- if(!renderer.xr.isPresenting){const forward=new THREE.Vector3(-Math.sin(player.yaw),0,-Math.cos(player.yaw));const right=new THREE.Vector3(Math.cos(player.yaw),0,-Math.sin(player.yaw));player.x+=(forward.x*(-moveY)+right.x*moveX)*player.speed*dt;player.z+=(forward.z*(-moveY)+right.z*moveX)*player.speed*dt;player.x=THREE.MathUtils.clamp(player.x,-46,46);player.z=THREE.MathUtils.clamp(player.z,-46,46);updateCamera();}
+ // A locomoção fica ativa também dentro do WebXR. O headset controla a orientação da câmera;
+ // o rig do jogador recebe apenas o deslocamento do analógico.
+ const forward=new THREE.Vector3(-Math.sin(player.yaw),0,-Math.cos(player.yaw));
+ const right=new THREE.Vector3(Math.cos(player.yaw),0,-Math.sin(player.yaw));
+ player.x+=(forward.x*(-moveY)+right.x*moveX)*player.speed*dt;
+ player.z+=(forward.z*(-moveY)+right.z*moveX)*player.speed*dt;
+ player.x=THREE.MathUtils.clamp(player.x,-46,46);
+ player.z=THREE.MathUtils.clamp(player.z,-46,46);
+ updateCamera();
  visitors.forEach((v,i)=>{v.phase+=dt*(v.robot?.45:.7);v.group.position.x=v.origin.x+Math.sin(v.phase)*1.5;v.group.position.z=v.origin.z+Math.cos(v.phase*.7)*1.2;v.group.rotation.y=Math.sin(v.phase)*.3});
  clockMinutes+=dt*1.8;const h=Math.floor(clockMinutes/60)%24,m=Math.floor(clockMinutes%60);$('clock').textContent=String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
  const daylight=Math.max(.25,Math.sin((clockMinutes/1440)*Math.PI*2)*.5+.5);sun.intensity=.5+daylight*1.8;renderer.render(scene,camera);
