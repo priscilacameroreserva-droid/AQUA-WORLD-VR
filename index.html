@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#071b2b">
+  <meta name="description" content="AQUA WORLD VR — parque aquático futurista em mundo aberto.">
+  <title>AQUA WORLD VR</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="loading"><div class="loader-ring"></div><strong>AQUA WORLD VR</strong><span>Preparando seu parque...</span></div>
+  <div id="game">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">A</span><div><b>AQUA WORLD</b><small>VIRTUAL RESORT</small></div></div>
+      <div class="wallet"><span>CRÉDITOS</span><b id="money">₡ 250</b></div>
+      <button id="soundBtn" class="icon-btn" aria-label="Som">♫</button>
+    </header>
+    <section class="hud">
+      <div class="mission"><small>SEU PRIMEIRO DIA</small><b id="missionText">Explore o parque e encontre um emprego.</b></div>
+      <div class="stats"><span>☀ <b id="clock">10:00</b></span><span>☺ <b id="visitors">12</b> visitantes</span></div>
+    </section>
+    <div id="hint">Arraste para olhar • Use o controle para andar</div>
+    <div id="crosshair">＋</div>
+    <div class="bottom-ui">
+      <div class="joystick" id="joystick"><div class="stick" id="stick"></div></div>
+      <div class="actions">
+        <button id="interactBtn" class="action-btn">INTERAGIR</button>
+        <button id="jumpBtn" class="round-btn" aria-label="Pular">↑</button>
+      </div>
+    </div>
+    <nav class="quick-menu">
+      <button data-panel="map">⌖<span>MAPA</span></button>
+      <button data-panel="jobs">✧<span>EMPREGOS</span></button>
+      <button data-panel="shop">◇<span>LOJA</span></button>
+      <button id="vrBtn">◉<span>ENTRAR EM VR</span></button>
+    </nav>
+    <div id="panel" class="panel hidden">
+      <button id="closePanel" class="close">✕</button>
+      <div id="panelContent"></div>
+    </div>
+    <div id="toast" class="toast"></div>
+    <div id="vrNotice" class="vr-notice hidden"></div>
+  </div>
+  <script type="module" src="game.js"></script>
+</body>
+</html>
