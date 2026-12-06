@@ -1,0 +1,11 @@
+{
+  "name": "AQUA WORLD VR",
+  "short_name": "AQUA WORLD",
+  "description": "Parque aquático futurista em mundo aberto.",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#061827",
+  "theme_color": "#071b2b",
+  "icons": []
+}
