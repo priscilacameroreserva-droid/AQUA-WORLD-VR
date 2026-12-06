@@ -79,33 +79,31 @@ let activePadIndex=null, r2WasPressed=false, lastPadSeen=0;
 addEventListener('gamepadconnected',e=>{activePadIndex=e.gamepad.index;lastPadSeen=performance.now();toast('Controle conectado! Analógico esquerdo: andar • R2: interagir.')});
 addEventListener('gamepaddisconnected',e=>{if(activePadIndex===e.gamepad.index){activePadIndex=null;moveX=0;moveY=0;r2WasPressed=false;toast('Controle desconectado.')}});
 function readGamepad(){
- let pads=[];
- const session=renderer.xr.getSession();
- if(session){
-   for(const source of session.inputSources||[]){
-     if(source.gamepad)pads.push({pad:source.gamepad,kind:'xr'});
-   }
- }
+ // Primeiro procura o controle Bluetooth do celular pela Gamepad API.
+ // Não deixa um controle/rastreamento XR interno tomar o lugar do DualShock 4.
+ const standard=[];
  if(navigator.getGamepads){
-   for(const pad of navigator.getGamepads())if(pad&&pad.connected)pads.push({pad,kind:'standard'});
+   for(const pad of navigator.getGamepads())if(pad&&pad.connected)standard.push(pad);
  }
- // Prefere a entrada XR quando disponível, mas mantém fallback para Gamepad API.
- let entry=pads.find(x=>x.kind==='xr')||pads.find(x=>activePadIndex===null||x.pad.index===activePadIndex)||pads[0];
- if(!entry){if(!joyId){moveX=0;moveY=0}return}
- const pad=entry.pad;lastPadSeen=performance.now();
- const dz=.18, dead=v=>Math.abs(v)<dz?0:Math.sign(v)*(Math.abs(v)-dz)/(1-dz);
- // Mapeamento padrão DualShock: eixo 0/1 = analógico esquerdo.
- let ax=pad.axes?.[0]??0, ay=pad.axes?.[1]??0;
- // Alguns dispositivos XR reportam o stick nos eixos 2/3; usa-os se 0/1 não variarem.
- if(Math.abs(ax)+Math.abs(ay)<.02&&pad.axes?.length>=4){ax=pad.axes[2]??0;ay=pad.axes[3]??0}
+ let pad=activePadIndex!==null?standard.find(p=>p.index===activePadIndex):null;
+ if(!pad)pad=standard.find(p=>/dualshock|wireless controller|sony|playstation|045e/i.test(p.id||''))||standard[0]||null;
+ let kind='standard';
+ if(!pad){
+   const session=renderer.xr.getSession();
+   const source=Array.from(session?.inputSources||[]).find(s=>s.gamepad);
+   if(source){pad=source.gamepad;kind='xr'}
+ }
+ if(!pad){if(!joyId){moveX=0;moveY=0}return}
+ lastPadSeen=performance.now();
+ const dz=.16,dead=v=>Math.abs(v)<dz?0:Math.sign(v)*(Math.abs(v)-dz)/(1-dz);
+ let ax=pad.axes?.[0]??0,ay=pad.axes?.[1]??0;
+ if(Math.abs(ax)+Math.abs(ay)<.02&&kind==='xr'&&pad.axes?.length>=4){ax=pad.axes[2]??0;ay=pad.axes[3]??0}
  const gx=dead(ax),gy=dead(ay);
- if(Math.abs(gx)+Math.abs(gy)>.02){moveX=gx;moveY=gy;}
+ if(Math.abs(gx)+Math.abs(gy)>.02){moveX=gx;moveY=gy}
  else if(!joyId){moveX=0;moveY=0}
- // DualShock padrão: R2 = botão 7. XR gamepad pode usar botão 0 ou 1 para gatilho.
+ // No DualShock 4 padrão, R2 é o botão 7 (gatilho analógico).
  let trigger=pad.buttons?.[7];
- if(!trigger||(!trigger.pressed&&trigger.value<.1)){
-   if(entry.kind==='xr')trigger=pad.buttons?.[0]||pad.buttons?.[1]||trigger;
- }
+ if(kind==='xr'&&(!trigger||(!trigger.pressed&&trigger.value<.1)))trigger=pad.buttons?.[0]||pad.buttons?.[1]||trigger;
  const pressed=!!(trigger&&(trigger.pressed||trigger.value>.45));
  if(pressed&&!r2WasPressed)interact();
  r2WasPressed=pressed;
@@ -120,8 +118,13 @@ function animate(now){const dt=Math.min((now-last)/1000,.04);last=now;
  readGamepad();
  // A locomoção fica ativa também dentro do WebXR. O headset controla a orientação da câmera;
  // o rig do jogador recebe apenas o deslocamento do analógico.
- const forward=new THREE.Vector3(-Math.sin(player.yaw),0,-Math.cos(player.yaw));
- const right=new THREE.Vector3(Math.cos(player.yaw),0,-Math.sin(player.yaw));
+ // A direção de caminhada acompanha para onde o jogador olha, inclusive no headset WebXR.
+ const viewCamera=renderer.xr.isPresenting?renderer.xr.getCamera(camera):camera;
+ const look=new THREE.Vector3();viewCamera.getWorldDirection(look);look.y=0;
+ if(look.lengthSq()<.001)look.set(-Math.sin(player.yaw),0,-Math.cos(player.yaw));
+ look.normalize();
+ const forward=look;
+ const right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize();
  player.x+=(forward.x*(-moveY)+right.x*moveX)*player.speed*dt;
  player.z+=(forward.z*(-moveY)+right.z*moveX)*player.speed*dt;
  player.x=THREE.MathUtils.clamp(player.x,-46,46);
